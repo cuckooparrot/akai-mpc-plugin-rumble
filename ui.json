@@ -285,7 +285,7 @@
    "name": "ABOUT",
    "controls": [
     {
-     "text": "Rumble 1.8.4",
+     "text": "Rumble 1.8.5",
      "widget": "text"
     },
     {

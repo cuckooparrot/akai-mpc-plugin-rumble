@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Rumble v1.8.4 skin: MAIN pill ON/OFF toggles.
+"""Rumble v1.8.5 skin: full-screen ABOUT.
+
+v1.8.5: ABOUT fills the entire plugin visible area
+(1280x628 at 0,0) like Spectrogram v3.24.3 - artwork
+large at left, info column at right, no margin and no
+background layer peeking around it.
+DSP and parameters unchanged.
 
 v1.8.4: MAIN chain ON/OFF is a wide pill toggle per chain
 (LED dot + ON/OFF text, chain colour) instead of the
@@ -945,33 +951,37 @@ def make_icon_files():
 def about_panel():
     """ABOUT: Shu's psychedelic artwork left, LCD info column right
     with big canonical logo and Atari pixel text."""
-    img = Image.new("RGBA", (1238, 540), LCD + (255,))
+    # Entire plugin visible area (1280x628 at 0,0),
+    # Spectrogram-style: art large at left, info column
+    # right, no margin, no background layer behind it.
+    img = Image.new("RGBA", (1280, 628), LCD + (255,))
     d = ImageDraw.Draw(img)
     art = Image.open(os.path.join(HERE, "assets", "about_art.png")).convert("RGB")
-    # Cover-crop art into the left 760x540 (keeps woman + wave + flowers)
-    scale = max(760 / art.width, 540 / art.height)
+    # Cover-crop art into the left 802x628 (keeps woman + wave + flowers)
+    scale = max(802 / art.width, 628 / art.height)
     art = art.resize((round(art.width * scale), round(art.height * scale)),
                      Image.LANCZOS)
-    x0 = (art.width - 760) // 2
-    img.paste(art.crop((x0, 0, x0 + 760, 540)), (0, 0))
-    d.rectangle([760, 0, 766, 540], fill=INK + (255,))
+    x0 = (art.width - 802) // 2
+    y0 = (art.height - 628) // 2
+    img.paste(art.crop((x0, y0, x0 + 802, y0 + 628)), (0, 0))
+    d.rectangle([802, 0, 808, 628], fill=INK + (255,))
     logo = Image.open(os.path.join(HERE, "assets", "logo.png")).convert("RGBA")
-    logo = logo.resize((170, int(170 * logo.height / logo.width)),
+    logo = logo.resize((200, int(200 * logo.height / logo.width)),
                        Image.LANCZOS)
-    img.paste(logo, (915, 10), logo)
+    img.paste(logo, (941, 28), logo)
     # Shu's Rumble logo under the CuckooParrot mark.
     rlogo = Image.open(os.path.join(HERE, "assets",
                                     "rumble_logo.png")).convert("RGBA")
     rlogo = rlogo.crop(rlogo.getchannel("A").getbbox())
-    rlogo = rlogo.resize((430, round(430 * rlogo.height / rlogo.width)),
+    rlogo = rlogo.resize((442, round(442 * rlogo.height / rlogo.width)),
                          Image.LANCZOS)
-    img.alpha_composite(rlogo, (787, 186))
-    x = 800
-    pixel_text(d, x, 416, "VERSION 1.8.4", 2, INK)
-    pixel_text(d, x, 456, "BY CUCKOOPARROT", 2, INK)
-    pixel_text(d, x, 494, "& MUSEY", 2, INK)
+    img.alpha_composite(rlogo, (820, 244))
+    x = 830
+    pixel_text(d, x, 490, "VERSION 1.8.5", 2, INK)
+    pixel_text(d, x, 530, "BY CUCKOOPARROT", 2, INK)
+    pixel_text(d, x, 570, "& MUSEY", 2, INK)
     # site line right-aligned under the credit block
-    pixel_text(d, 1206 - text_w("CUCKOOPARROT.COM", 2), 494,
+    pixel_text(d, 1248 - text_w("CUCKOOPARROT.COM", 2), 570,
                "CUCKOOPARROT.COM", 2, (170, 80, 20))
     img.save(os.path.join(SKINS, "about_panel.png"))
     return "about_panel.png"
@@ -1061,7 +1071,7 @@ SHORT = {
     "Generate All": "GEN ALL", "Punch Level": "PUNCH LVL",
     "Rumble Level": "RUMBLE LVL", "Clip Ceiling": "CLIP CEIL",
 }
-ABOUT_LINES = [["RUMBLE 1.8.4"], ["BY CUCKOOPARROT", "& MUSEY"],
+ABOUT_LINES = [["RUMBLE 1.8.5"], ["BY CUCKOOPARROT", "& MUSEY"],
                ["CUCKOOPARROT.COM"], ["DRY PUNCH + 3", "DUCKED LOW TAILS."],
                ["FONT: EMUTOS (GPL)."]]
 
@@ -1200,9 +1210,10 @@ def atari_labels(tui):
                                        seg_image(text, tint),
                                        x + 15 + i * 85, y + 56, 77, 32))
         if tab["tabName"] == "ABOUT":
-            # Panel centred on the bg (35..628): 26 px margins.
+            # Full visible-area panel (v1.8.5): 1280x628 at
+            # 0,0, no margin, nothing peeking around it.
             extra.append(image("atari about panel", about_panel(),
-                               23, 61, 1238, 540))
+                               0, 0, 1280, 628))
         # Segment labels draw over the radio buttons; re-add the
         # transparent tap buttons after them so taps still land.
         taps = []
@@ -1595,7 +1606,10 @@ def modern_layout(tui):
             elif name.endswith("Drive Mode"):
                 c["componentData"]["type"] = "radio3Drive"
         # Background + strip under everything else.
-        under = [image("modern bg", PAGE_BG[page], 23, 35, 1238, 593)]
+        # ABOUT is a full visible-area panel; no background
+        # layer under it to peek out at the edges (v1.8.5).
+        under = [] if page == "ABOUT" else \
+            [image("modern bg", PAGE_BG[page], 23, 35, 1238, 593)]
         if page in ("MAIN", "CHAIN1", "CHAIN2", "CHAIN3",
                     "RANDOM", "BLEND"):
             under += _strip_entries(page)
@@ -1693,7 +1707,7 @@ def main():
     update_qlinks()
     with open(TUI, "w") as f:
         json.dump(tui, f, indent=1)
-    print("skin updated: v1.8.4 MAIN pill toggles")
+    print("skin updated: v1.8.5 full-screen ABOUT")
 
 
 if __name__ == "__main__":

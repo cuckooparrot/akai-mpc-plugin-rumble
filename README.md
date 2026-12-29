@@ -12,7 +12,7 @@ blooms between kicks instead of masking the next hit.
 ## Install
 
 1. **Save your project first.**
-2. Unzip `rumble-1.8.4-mpc.zip` and copy the folder
+2. Unzip `rumble-1.8.5-mpc.zip` and copy the folder
    `CuckooParrot - VST - Rumble` into a folder named exactly
    `VST2 Plugins` at the root of an SD card / USB drive / internal drive.
 3. On the MPC: Preferences → Enhancements (Beta) → enable both
@@ -39,7 +39,8 @@ To uninstall, delete the folder from `VST2 Plugins`.
   Level is never randomised.
 - **BLEND**: Punch/Rumble levels, CH1 Duck/Shape, soft clipper
   (Clip Gain into Clip Ceiling; gain 0 = bypassed).
-- **ABOUT**: version and credits.
+- **ABOUT**: version and credits, filling the whole plugin
+  visible area.
 
 Q-Link banks follow the page layout (MAIN: one bank per chain column,
 then Level; RANDOM: Style+Generate, then Random+Lock pairs;
