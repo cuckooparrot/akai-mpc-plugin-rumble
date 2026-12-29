@@ -1,0 +1,319 @@
+{
+ "kit": {
+  "accent": "ffff7a00",
+  "theme": "cyan"
+ },
+ "qlinkGroups": "rows",
+ "pages": [
+  {
+   "name": "MAIN",
+   "controls": [
+    {
+     "param": "Chain 1 On",
+     "widget": "switch"
+    },
+    {
+     "param": "Chain 2 On",
+     "widget": "switch"
+    },
+    {
+     "param": "Chain 3 On",
+     "widget": "switch"
+    },
+    "empty",
+    {
+     "param": "Amount",
+     "widget": "knob"
+    },
+    {
+     "param": "Chain 2 Amount",
+     "widget": "knob"
+    },
+    {
+     "param": "Chain 3 Amount",
+     "widget": "knob"
+    },
+    "empty",
+    {
+     "param": "Duck",
+     "widget": "knob"
+    },
+    {
+     "param": "C2 Duck",
+     "widget": "knob"
+    },
+    {
+     "param": "C3 Duck",
+     "widget": "knob"
+    },
+    {
+     "param": "Level",
+     "widget": "knob"
+    }
+   ]
+  },
+  {
+   "name": "CHAIN1",
+   "controls": [
+    {
+     "param": "Chain 1 On",
+     "widget": "switch"
+    },
+    {
+     "param": "Amount",
+     "widget": "knob"
+    },
+    {
+     "param": "Tail",
+     "widget": "knob"
+    },
+    {
+     "param": "Tone",
+     "widget": "knob"
+    },
+    {
+     "param": "Drive",
+     "widget": "knob"
+    },
+    {
+     "param": "Filter",
+     "widget": "switch"
+    },
+    {
+     "param": "Resonance",
+     "widget": "knob"
+    },
+    {
+     "param": "Drive Mode",
+     "widget": "switch"
+    },
+    {
+     "param": "Delay Div",
+     "widget": "knob",
+     "overlay": "menu"
+    },
+    {
+     "param": "Delay Amt",
+     "widget": "knob"
+    },
+    {
+     "param": "Duck",
+     "widget": "knob"
+    },
+    {
+     "param": "Duck Shape",
+     "widget": "switch"
+    }
+   ]
+  },
+  {
+   "name": "CHAIN2",
+   "controls": [
+    {
+     "param": "Chain 2 On",
+     "widget": "switch"
+    },
+    {
+     "param": "Chain 2 Amount",
+     "widget": "knob"
+    },
+    {
+     "param": "Chain 2 Tail",
+     "widget": "knob"
+    },
+    {
+     "param": "Chain 2 Tone",
+     "widget": "knob"
+    },
+    {
+     "param": "Chain 2 Drive",
+     "widget": "knob"
+    },
+    {
+     "param": "C2 Filter",
+     "widget": "switch"
+    },
+    {
+     "param": "C2 Resonance",
+     "widget": "knob"
+    },
+    {
+     "param": "C2 Drive Mode",
+     "widget": "switch"
+    },
+    {
+     "param": "C2 Delay Div",
+     "widget": "knob",
+     "overlay": "menu"
+    },
+    {
+     "param": "C2 Delay Amt",
+     "widget": "knob"
+    },
+    {
+     "param": "C2 Duck",
+     "widget": "knob"
+    },
+    {
+     "param": "C2 Duck Shape",
+     "widget": "switch"
+    }
+   ]
+  },
+  {
+   "name": "CHAIN3",
+   "controls": [
+    {
+     "param": "Chain 3 On",
+     "widget": "switch"
+    },
+    {
+     "param": "Chain 3 Amount",
+     "widget": "knob"
+    },
+    {
+     "param": "Chain 3 Tail",
+     "widget": "knob"
+    },
+    {
+     "param": "Chain 3 Tone",
+     "widget": "knob"
+    },
+    {
+     "param": "Chain 3 Drive",
+     "widget": "knob"
+    },
+    {
+     "param": "C3 Filter",
+     "widget": "switch"
+    },
+    {
+     "param": "C3 Resonance",
+     "widget": "knob"
+    },
+    {
+     "param": "C3 Drive Mode",
+     "widget": "switch"
+    },
+    {
+     "param": "C3 Delay Div",
+     "widget": "knob",
+     "overlay": "menu"
+    },
+    {
+     "param": "C3 Delay Amt",
+     "widget": "knob"
+    },
+    {
+     "param": "C3 Duck",
+     "widget": "knob"
+    },
+    {
+     "param": "C3 Duck Shape",
+     "widget": "switch"
+    }
+   ]
+  },
+  {
+   "name": "RANDOM",
+   "controls": [
+    {
+     "param": "Style",
+     "widget": "knob",
+     "overlay": "menu"
+    },
+    {
+     "param": "Generate All",
+     "widget": "switch"
+    },
+    {
+     "param": "Random 1",
+     "widget": "switch"
+    },
+    {
+     "param": "Lock 1",
+     "widget": "switch"
+    },
+    {
+     "param": "Random 2",
+     "widget": "switch"
+    },
+    {
+     "param": "Lock 2",
+     "widget": "switch"
+    },
+    {
+     "param": "Random 3",
+     "widget": "switch"
+    },
+    {
+     "param": "Lock 3",
+     "widget": "switch"
+    }
+   ]
+  },
+  {
+   "name": "BLEND",
+   "controls": [
+    {
+     "param": "Punch Level",
+     "widget": "knob"
+    },
+    {
+     "param": "Rumble Level",
+     "widget": "knob"
+    },
+    {
+     "param": "Duck",
+     "widget": "knob"
+    },
+    {
+     "param": "Duck Shape",
+     "widget": "switch"
+    },
+    {
+     "param": "Clip Gain",
+     "widget": "knob"
+    },
+    {
+     "param": "Clip Ceiling",
+     "widget": "knob"
+    }
+   ]
+  },
+  {
+   "name": "ABOUT",
+   "controls": [
+    {
+     "text": "Rumble 1.8.4",
+     "widget": "text"
+    },
+    {
+     "text": "by CuckooParrot & Musey",
+     "widget": "text"
+    },
+    {
+     "text": "cuckooparrot.com",
+     "widget": "text"
+    },
+    {
+     "text": "Dry punch + 3 ducked low tails.",
+     "widget": "text"
+    },
+    {
+     "text": "Font: EmuTOS (GPL).",
+     "widget": "text"
+    },
+    "empty",
+    "empty",
+    "empty"
+   ]
+  }
+ ],
+ "style": {
+  "accent": "ffff7a00",
+  "background": "ff120a14",
+  "muted": "ffffe8be",
+  "text": "ffffe8be"
+ }
+}
