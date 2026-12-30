@@ -109,4 +109,6 @@ regenerates `skins/` from `assets/`.
 
 
 Development history is in `CHANGELOG.md`; recent release notes are in
-the `RELEASE-NOTES-*.md` files.
+the `RELEASE-NOTES-*.md` files. Build lessons, failures, and notes for
+other MPC plugin builders and AIs are in
+[`DISCOVERIES.md`](DISCOVERIES.md).
