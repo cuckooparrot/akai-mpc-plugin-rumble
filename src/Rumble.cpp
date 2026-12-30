@@ -19,8 +19,9 @@
 //   chain also has its own Duck amount + Duck Shape (chain 1 keeps
 //   the original Duck / Duck Shape parameters, chains 2/3 use
 //   appended ones), so e.g. CH1 Tight / CH2 Pump / CH3 Smooth can
-//   divide the work. MAIN and BLEND show CH1 Duck / CH1 Duck Shape
-//   (labelled as such in the skin). Old projects: an appended
+//   divide the work. MAIN shows CH1 Duck and CHAIN1 shows CH1
+//   Duck / Duck Shape (BLEND dropped them in v1.9.1; parameters
+//   and DSP unchanged). Old projects: an appended
 //   "Duck Linked" flag defaults on (absent in old state), and while
 //   it is on, CH1 Duck/Shape changes copy to chains 2/3 - the old
 //   global behaviour - until a chain 2/3 Duck control is touched,
@@ -84,6 +85,27 @@
 // the hand-written skin (skins/TUI.json, see make_skin.py). They stay
 // automatable and the host is notified at ~30 Hz: a Meter bound to a
 // parameter nobody notifies about does not move (Spectrogram lesson).
+// v1.9.0 Sub Guard (BLEND, default 50 %): a minimal safety net on
+// the summed wet tail only - the dry punch is never touched. A
+// 1st-order DC/subsonic highpass (8 Hz at the default, 5..11 Hz
+// across the knob) removes DC/subsonic energy, and a linked-stereo
+// excursion estimate (120 Hz lowpass detector + leaky integrator
+// normalised at 45 Hz, after Sub Garden's much fuller master-stage
+// care) eases the whole wet tail down only when low-frequency
+// build-up is excessive. No crossover split (so no phasey seam),
+// slow gain movement (no pumping at normal levels), and 0 % is an
+// exact bypass. Appended parameters 137/138; old projects load
+// with the transparent default. The BLEND meter shows Sub Guard
+// gain reduction (square-root display scaling, v1.9.3, so the
+// first few percent are visible instead of a 4 px sliver).
+// v1.9.3 recalibration: hardware showed the v1.9.0 threshold was
+// above realistic wet-tail levels (Orbit/Triple Stack detector
+// peaks ~0.46-0.50, Deep ~0.84 in kick renders, against old
+// thresholds of +1.5 dB at 50 % and -3 dB at 100 %), so even
+// 100 % appeared dead on normal presets. The threshold is now
+// 0 dB at the 50 % default and -7.5 dB at 100 %, with a gentler
+// strength curve; normal presets stay unguarded at 50 %, while
+// 100 % visibly catches Deep/Submarine and hot Orbit tails.
 
 #include "mpc_plugin.h"
 #include "dsp/math.h"
@@ -152,7 +174,10 @@ enum ParamIndex {
     kChain2Duck, kChain2DuckShape,
     kChain3Duck, kChain3DuckShape,
     kDuckLinked,  // bool, default on: CH1 duck drives CH2/CH3 too
-    kNumParams = kDuckLinked + 1
+    // Appended in v1.9.0: Sub Guard amount + its GR meter.
+    kSubGuard,      // 0..100, default 50; 0 = exact bypass
+    kSubGuardMeter, // display only, 0..1 gain reduction
+    kNumParams = kSubGuardMeter + 1
 };
 
 constexpr int kCombs = 4;
@@ -208,6 +233,60 @@ struct Envelope {
         return env;
     }
     void clear() { env = 0.0f; }
+};
+
+// Minimal RBJ biquad for the Sub Guard wet-path highpass and its
+// lowpass detector. Coefficients are set once per process block;
+// state is flushed of denormals so a silent tail costs nothing and
+// cannot sing.
+struct Biquad {
+    float b0 = 1.0f, b1 = 0.0f, b2 = 0.0f, a1 = 0.0f, a2 = 0.0f;
+    float x1 = 0.0f, x2 = 0.0f, y1 = 0.0f, y2 = 0.0f;
+    void set(float nb0, float nb1, float nb2, float na1, float na2)
+    { b0 = nb0; b1 = nb1; b2 = nb2; a1 = na1; a2 = na2; }
+    float process(float x)
+    {
+        if (!std::isfinite(x)) x = 0.0f;
+        float y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y;
+        if (std::fabs(y1) < 1.0e-20f) y1 = 0.0f;
+        if (std::fabs(y2) < 1.0e-20f) y2 = 0.0f;
+        return std::isfinite(y) ? y : 0.0f;
+    }
+    void clear() { x1 = x2 = y1 = y2 = 0.0f; }
+};
+void butterworth(Biquad& f, float hz, float sr, bool highpass)
+{
+    const float w = 6.2831853f * hz / sr;
+    const float cw = std::cos(w), sw = std::sin(w);
+    const float alpha = sw / (2.0f * 0.70710678f);
+    const float a0 = 1.0f + alpha;
+    if (highpass)
+        f.set(((1.0f + cw) * 0.5f) / a0, -(1.0f + cw) / a0,
+              ((1.0f + cw) * 0.5f) / a0, (-2.0f * cw) / a0,
+              (1.0f - alpha) / a0);
+    else
+        f.set(((1.0f - cw) * 0.5f) / a0, (1.0f - cw) / a0,
+              ((1.0f - cw) * 0.5f) / a0, (-2.0f * cw) / a0,
+              (1.0f - alpha) / a0);
+}
+// 1st-order DC blocker for the wet tail: deliberately gentler
+// than a 2nd-order highpass - less phase shift in the audible
+// rumble band (so the tail/dry relationship barely moves), while
+// DC and the deepest subsonic energy are still removed.
+struct DcBlocker {
+    float a = 0.999f, x1 = 0.0f, y1 = 0.0f;
+    void setHz(float hz, float sr)
+    { a = std::exp(-6.2831853f * hz / sr); }
+    float process(float x)
+    {
+        if (!std::isfinite(x)) x = 0.0f;
+        float y = a * (y1 + x - x1);
+        x1 = x; y1 = y;
+        if (std::fabs(y1) < 1.0e-20f) y1 = 0.0f;
+        return std::isfinite(y) ? y : 0.0f;
+    }
+    void clear() { x1 = y1 = 0.0f; }
 };
 } // namespace
 
@@ -312,6 +391,12 @@ public:
         addParam(choiceParam("chain3_duck_shape", "C3 Duck Shape",
                              { "Pump", "Smooth", "Tight" }, 0));
         addParam(boolParam("duck_linked", "Duck Linked", true));
+        // v1.9.0 Sub Guard: appended, so old projects (which have
+        // no value for it) load at the transparent 50 % default.
+        addParam(floatParam("sub_guard", "Sub Guard", 0.0f, 100.0f,
+                            50.0f, "%", 0));
+        addParam(floatParam("sub_guard_meter", "Sub Guard Meter",
+                            0.0f, 1.0f, 0.0f, "", 2));
         rngState_ = (uint32_t)std::chrono::steady_clock::now()
                         .time_since_epoch().count() | 1u;
 
@@ -326,7 +411,7 @@ public:
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-                              0,0,0, 65 , 65, 0, 65, 0, 1});
+                              0,0,0, 65 , 65, 0, 65, 0, 1, 50, 0});
         addProgram("Deep", { 0, 75, 85, 18, 45, 55, 0, 0, 0,
                               1, 0, 35, 70, 25, 40, 0, 25, 40, 60, 15,
                               0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0,
@@ -336,7 +421,7 @@ public:
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-                              0,0,0, 55 , 55, 0, 55, 0, 1});
+                              0,0,0, 55 , 55, 0, 55, 0, 1, 50, 0});
         addProgram("Tight", { 0, 40, 28, 55, 20, 85, 0, 0, 0,
                               1, 0, 35, 70, 25, 40, 0, 25, 40, 60, 15,
                               0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0,
@@ -346,7 +431,7 @@ public:
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-                              0,0,0, 85 , 85, 0, 85, 0, 1});
+                              0,0,0, 85 , 85, 0, 85, 0, 1, 50, 0});
         addProgram("Triple Stack", { 0, 40, 50, 35, 25, 65, 0, 0, 0,
                               1, 1, 30, 78, 20, 45, 1, 22, 35, 65, 15,
                               0,0,0,0,0, 0,0,0,0,0, 0,0,0,0,0,
@@ -356,49 +441,49 @@ public:
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
                               0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
-                              0,0,0, 65 , 60, 1, 75, 2, 0});
+                              0,0,0, 65 , 60, 1, 75, 2, 0, 50, 0});
         // v1.7.3: eight more programs. Existing four above are
         // untouched; levels/clip ceilings keep peaks in check.
         addProgram("North Floor 98", { -1, 58, 62, 38, 32, 72, 0, 0, 0, 1, 1, 34, 74, 24, 38, 0, 25, 40, 60, 15, 4, 18, 0, 12,
                               0, 3, 22, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 3, -3, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 72 , 68, 0, 72, 0, 0});
+                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 72 , 68, 0, 72, 0, 0, 50, 0});
         addProgram("Warehouse", { -2, 62, 88, 30, 38, 58, 0, 0, 0, 1, 1, 38, 92, 18, 30, 1, 24, 60, 48, 20, 2, 25, 0, 5,
                               0, 1, 30, 0, 0, 0, 3, 20, 2, 25, 0, 1, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 2, -4, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 159 , 52, 1, 66, 2, 0});
+                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 159 , 52, 1, 66, 2, 0, 50, 0});
         addProgram("Dub Pressure", { -1, 52, 80, 26, 28, 62, 0, 0, 0, 1, 1, 36, 86, 20, 22, 1, 20, 55, 55, 12, 3, 42, 0, 10,
                               0, 1, 38, 0, 5, 0, 5, 30, 2, 35, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, -3, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 163 , 55, 1, 70, 0, 0});
+                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 163 , 55, 1, 70, 0, 0, 50, 0});
         addProgram("Industrial Floor", { -3, 55, 45, 48, 72, 55, 0, 0, 0, 1, 1, 38, 60, 38, 80, 1, 28, 35, 62, 65, 5, 30, 2, 45,
                               2, 4, 35, 2, 55, 2, 6, 28, 1, 40, 1, 5, 0, 0, 0, 0, 0, 0, 0, -2, -2, 0, 6, -6, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 55 , 48, 2, 62, 0, 0});
+                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 55 , 48, 2, 62, 0, 0, 50, 0});
         addProgram("Minimal Pulse", { 0, 34, 30, 58, 12, 88, 0, 0, 0, 1, 0, 35, 70, 25, 40, 0, 25, 40, 60, 15, 4, 20, 0, 18,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 1, -2, 2, 2, -3, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 290 , 88, 2, 88, 2, 1});
+                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 290 , 88, 2, 88, 2, 1, 50, 0});
         addProgram("Acid Room", { -1, 48, 58, 66, 42, 68, 0, 0, 0, 1, 1, 30, 72, 52, 35, 0, 25, 40, 60, 15, 5, 32, 2, 68,
                               0, 3, 26, 2, 55, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0, 4, -4, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 68 , 60, 2, 68, 0, 0});
+                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 68 , 60, 2, 68, 0, 0, 50, 0});
         addProgram("Submarine", { -1, 70, 95, 10, 35, 50, 0, 0, 0, 1, 1, 40, 90, 14, 28, 0, 25, 40, 60, 15, 0, 0, 0, 0,
                               0, 1, 18, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, -1, 0, 1, 0, -3, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 151 , 44, 1, 50, 1, 0});
+                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 151 , 44, 1, 50, 1, 0, 50, 0});
         addProgram("Broken Chain", { -2, 45, 38, 55, 60, 78, 0, 0, 0, 1, 1, 32, 66, 34, 70, 1, 22, 28, 70, 50, 6, 45, 2, 40,
                               2, 5, 40, 1, 30, 1, 4, 38, 2, 60, 2, 5, 0, 0, 0, 0, 0, 0, 0, -1, -3, 2, 5, -6, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                               0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 280 , 70, 0, 84, 2, 0});
+                              0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 280 , 70, 0, 84, 2, 0, 50, 0});
     }
 
     // Momentary RANDOM / GENERATE switches: fire on the rising edge.
@@ -409,7 +494,7 @@ public:
     void parameterChanged(int index, float plainValue) override
     {
         // v1.8.1: a program/state load sets every parameter from
-        // outside in one burst (137 calls, no host notification);
+        // outside in one burst (139 calls, no host notification);
         // a knob/Q-Link/automation move sets one or a few. Count
         // external changes between process blocks; a burst means
         // "preset changed", so force a full display refresh on
@@ -471,15 +556,15 @@ private:
     // the next meter/wave push cannot be suppressed, notify the
     // host about every parameter once (bars, curves, badges,
     // meters and value readouts all re-read), and ask for a
-    // display update. Runs at the top of a process block; 137
+    // display update. Runs at the top of a process block; 139
     // notifications once per preset change is nothing.
     void forceDisplayRefresh()
     {
         syncDuckCurve();
-        static const int kMeterParam[6] = { kDryMeter, kTailMeter, kDuckMeter,
+        static const int kMeterParam[7] = { kDryMeter, kTailMeter, kDuckMeter,
                                             kChainMeter0, kChainMeter0 + 1,
-                                            kChainMeter0 + 2 };
-        for (int m = 0; m < 6; ++m)
+                                            kChainMeter0 + 2, kSubGuardMeter };
+        for (int m = 0; m < 7; ++m)
         {
             meterSent_[m] = meter_[m];
             setNormalisedInternal(kMeterParam[m], meter_[m]);
@@ -512,6 +597,7 @@ private:
         notifyHostParameterChanged(kDryMeter);
         notifyHostParameterChanged(kTailMeter);
         notifyHostParameterChanged(kDuckMeter);
+        notifyHostParameterChanged(kSubGuardMeter);
         for (int n = 0; n < 3; ++n)
             notifyHostParameterChanged(kChainMeter0 + n);
         for (int c = 0; c < 16; ++c)
@@ -709,6 +795,12 @@ public:
         Envelope tight; tight.setTimes(0.0003f, 0.045f, sr_);
         duckAtk_[2] = tight.atk; duckRel_[2] = tight.rel;
         compEnv_.setTimes(0.005f, 0.12f, sr_);
+        // Sub Guard detector/gain ballistics: fast enough to catch
+        // a swelling tail, slow enough not to pump with the beat.
+        subGuardEnv_.setTimes(0.003f, 0.18f, sr_);
+        subGuardAtk_ = 1.0f - std::exp(-1.0f / (0.005f * sr_));
+        subGuardRel_ = 1.0f - std::exp(-1.0f / (0.35f * sr_));
+        subGuardSmooth_ = 1.0f - std::exp(-1.0f / (0.02f * sr_));
         volume_.setTime(10.0f, sampleRate);
         volume_.snap(dbToGain(get(kLevel)));
         reset();
@@ -732,6 +824,15 @@ public:
         }
         for (int n = 0; n < 3; ++n) duckEnv_[n].clear();
         compEnv_.clear();
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            subGuardHp_[ch].clear();
+            subGuardLp_[ch].clear();
+            subGuardExc_[ch] = 0.0f;
+        }
+        subGuardEnv_.clear();
+        subGuardGain_ = 1.0f;
+        subGuardAmt_ = get(kSubGuard) * 0.01f;
         // Duck link backstop: an old project whose CH1 Duck was
         // never re-set after load still syncs chains 2/3 here
         // (reset runs after state load, before processing).
@@ -742,10 +843,10 @@ public:
         // into the parameters, so zeroing here would clobber a
         // state load's meter values before the host re-reads them.
         {
-            static const int kMeterParam[6] = { kDryMeter, kTailMeter, kDuckMeter,
+            static const int kMeterParam[7] = { kDryMeter, kTailMeter, kDuckMeter,
                                                 kChainMeter0, kChainMeter0 + 1,
-                                                kChainMeter0 + 2 };
-            for (int m = 0; m < 6; ++m) meter_[m] = get(kMeterParam[m]);
+                                                kChainMeter0 + 2, kSubGuardMeter };
+            for (int m = 0; m < 7; ++m) meter_[m] = get(kMeterParam[m]);
         }
         meterFrames_ = 0;
         for (int c = 0; c < 16; ++c)  // keep restored display values
@@ -761,7 +862,7 @@ public:
         // without host notification, so the sent caches no longer
         // describe what the UI shows: invalidate them and force
         // a full refresh on the next process block.
-        for (int m = 0; m < 6; ++m) meterSent_[m] = -1.0f;
+        for (int m = 0; m < 7; ++m) meterSent_[m] = -1.0f;
         for (int c = 0; c < 16; ++c)
         {
             waveDrySent_[c] = waveTailSent_[c] = -1.0f;
@@ -818,6 +919,20 @@ public:
         const bool clipOn = clipGainDb > 0.01f;
         const float clipDrive = dbToGain(clipGainDb);
         const float clipCeil = dbToGain(get(kClipCeiling));
+        // Sub Guard (v1.9.0): amount is smoothed per sample below;
+        // filter coefficients follow the target amount once per
+        // block (5 Hz at 1 %, 8 Hz at the 50 % default, 11 Hz at
+        // 100 % - all below the audible rumble band, so the tail's
+        // character is preserved while DC/subsonic energy goes).
+        const float subGuardTarget = get(kSubGuard) * 0.01f;
+        const float subGuardHz = 5.0f + 6.0f * subGuardTarget;
+        for (int ch = 0; ch < 2; ++ch)
+        {
+            subGuardHp_[ch].setHz(subGuardHz, sr_);
+            butterworth(subGuardLp_[ch], 120.0f, sr_, false);
+        }
+        const float subGuardLeak = std::exp(-6.2831853f * 12.0f / sr_);
+        const float subGuardScale = 6.2831853f * 45.0f / sr_;
 
         if (ctx.transport.tempoValid && ctx.transport.bpm > 20.0 && ctx.transport.bpm < 400.0)
             bpm_ = (float)ctx.transport.bpm;
@@ -873,6 +988,7 @@ public:
             chainWasOn_[n] = cc[n].on;
         }
         float dryPeak = 0.0f, tailPeak = 0.0f, duckPeak = 0.0f;
+        float subGuardPeak = 0.0f;
         float chainPeak[3] = { 0.0f, 0.0f, 0.0f };
 
         for (int i = 0; i < ctx.numFrames; ++i)
@@ -969,15 +1085,92 @@ public:
                 wet[1] += chainWet[n][1] * duckGain[n];
             }
 
+            // Sub Guard (v1.9.0) on the summed wet tail only,
+            // after Rumble Level so raising that knob is guarded
+            // too. The dry punch below is never filtered or
+            // gain-reduced by it. At 0 % this is an exact bypass
+            // (the pre-v1.9.0 sound); the amount is smoothed so
+            // automating it cannot click.
+            subGuardAmt_ += subGuardSmooth_
+                            * (subGuardTarget - subGuardAmt_);
+            float guardedWet[2] = { wet[0] * rumbleGain,
+                                    wet[1] * rumbleGain };
+            if (subGuardAmt_ > 0.0005f || subGuardGain_ < 0.9995f)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    guardedWet[ch] = subGuardHp_[ch].process(guardedWet[ch]);
+                // Excursion estimate per channel (linked gain
+                // below, so the stereo image cannot tilt): a
+                // 120 Hz lowpass detector feeding a leaky
+                // integrator normalised at 45 Hz - lower
+                // frequencies count for more cone movement.
+                float exc = 0.0f;
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    const float low = subGuardLp_[ch].process(guardedWet[ch]);
+                    subGuardExc_[ch] = subGuardExc_[ch] * subGuardLeak
+                                       + low * subGuardScale;
+                    if (std::fabs(subGuardExc_[ch]) < 1.0e-20f)
+                        subGuardExc_[ch] = 0.0f;
+                    exc = std::max(exc, std::fabs(subGuardExc_[ch]));
+                }
+                const float excEnv = subGuardEnv_.process(exc);
+                // Threshold/strength from the knob (v1.9.3
+                // recalibration; see header): at the 50 % default
+                // the threshold is 0 dB excursion estimate, above
+                // Orbit/Deep/Tight/Triple Stack kick-render peaks
+                // (~0.27-0.84) so normal presets are not gain-
+                // reduced at all, while Submarine (~1.22) and
+                // stacked/hot settings are eased down. 100 %
+                // lowers the threshold to -7.5 dB, where a hot
+                // Orbit tail (~0.46-0.50) just engages and Deep
+                // (~0.84) is clearly caught; near 0 % the high
+                // threshold only catches accidents. Strength is
+                // gentler than v1.9.0 so the lower threshold does
+                // not turn the guard into an always-on compressor.
+                const float thrDb = 7.5f - 15.0f * subGuardAmt_;
+                const float thr = dbToGain(thrDb);
+                const float strength = 0.20f + 0.30f * subGuardAmt_;
+                float target = 1.0f;
+                if (excEnv > thr)
+                    // Soft rational ratio (no per-sample pow()):
+                    // ~2 dB over -> ~1 dB back at the default,
+                    // growing gently rather than hard-limiting.
+                    target = 1.0f / (1.0f + strength
+                                     * (excEnv / thr - 1.0f));
+                target = std::max(target, 0.18f);  // never mute the tail
+                const float gc = target < subGuardGain_
+                                     ? subGuardAtk_ : subGuardRel_;
+                subGuardGain_ += gc * (target - subGuardGain_);
+                guardedWet[0] *= subGuardGain_;
+                guardedWet[1] *= subGuardGain_;
+            }
+            else
+            {
+                // Fully bypassed: keep detector state clean so
+                // re-enabling starts from silence, not a stale tail.
+                for (int ch = 0; ch < 2; ++ch)
+                {
+                    subGuardHp_[ch].clear();
+                    subGuardLp_[ch].clear();
+                    subGuardExc_[ch] = 0.0f;
+                }
+                subGuardEnv_.clear();
+                subGuardGain_ = 1.0f;
+            }
+            const float subGr = 1.0f - subGuardGain_;
+            if (subGr > subGuardPeak) subGuardPeak = subGr;
+
             // Viz peaks are max(|L|,|R|), not |(L+R)/2|: the
             // per-chain rows are post-chain (on/amount/tail/tone/
             // drive/filter/delay all included, then duck + Rumble
             // level), and decorrelated stereo tails must not
-            // cancel each other in the display.
+            // cancel each other in the display. The ALL/tail row
+            // is post-Sub-Guard, i.e. what actually leaves.
             const float ad = std::max(std::fabs(dryL), std::fabs(dryR));
             if (ad > dryPeak) dryPeak = ad;
-            const float at = std::max(std::fabs(wet[0]), std::fabs(wet[1]))
-                             * rumbleGain;  // wet is post-duck now
+            const float at = std::max(std::fabs(guardedWet[0]),
+                                      std::fabs(guardedWet[1]));
             if (at > tailPeak) tailPeak = at;
             for (int n = 0; n < 3; ++n)
             {
@@ -988,8 +1181,8 @@ public:
             }
             const float gr = grMax;
             if (gr > duckPeak) duckPeak = gr;
-            float mixL = dryL * punchGain + wet[0] * rumbleGain;
-            float mixR = dryR * punchGain + wet[1] * rumbleGain;
+            float mixL = dryL * punchGain + guardedWet[0];
+            float mixR = dryR * punchGain + guardedWet[1];
 
             const float det = compEnv_.process(0.5f * (mixL + mixR));
             const float thresh = 0.20f;
@@ -1010,7 +1203,8 @@ public:
             outL[i] = oL;
             if (outR) outR[i] = oR;
         }
-        updateMeters(dryPeak, tailPeak, duckPeak, chainPeak, ctx.numFrames);
+        updateMeters(dryPeak, tailPeak, duckPeak, chainPeak,
+                     subGuardPeak, ctx.numFrames);
         updateWave(dryPeak, tailPeak, chainPeak, ctx.numFrames,
                    ctx.transport.playing);
     }
@@ -1018,12 +1212,17 @@ public:
     // Peak-hold with decay, pushed to the host at ~30 Hz (not per sample,
     // not even per block). Only notify when the value actually moved.
     void updateMeters(float dry, float tail, float gr,
-                      const float chainPeak[3], int frames)
+                      const float chainPeak[3], float subGr, int frames)
     {
         const float decay = std::exp(-(float)frames / (0.25f * sr_));  // ~250 ms fall
-        const float peaks[6] = { dry, tail, gr,
-                                 chainPeak[0], chainPeak[1], chainPeak[2] };
-        for (int m = 0; m < 6; ++m)
+        // SUB GR display scaling (v1.9.3): square root, so a
+        // real 1 % gain reduction reads as 0.10 (about 22 px on
+        // the 220 px BLEND meter) instead of an invisible 2 px.
+        // Zero stays exactly zero; the audio gain is unchanged.
+        const float peaks[7] = { dry, tail, gr,
+                                 chainPeak[0], chainPeak[1], chainPeak[2],
+                                 std::sqrt(std::max(0.0f, subGr)) };
+        for (int m = 0; m < 7; ++m)
         {
             float v = meter_[m] * decay;
             meter_[m] = peaks[m] > v ? peaks[m] : v;
@@ -1034,10 +1233,10 @@ public:
         meterFrames_ += frames;
         if (meterFrames_ < (int)(sr_ / 30.0f)) return;
         meterFrames_ = 0;
-        static const int kMeterParam[6] = { kDryMeter, kTailMeter, kDuckMeter,
+        static const int kMeterParam[7] = { kDryMeter, kTailMeter, kDuckMeter,
                                             kChainMeter0, kChainMeter0 + 1,
-                                            kChainMeter0 + 2 };
-        for (int m = 0; m < 6; ++m)
+                                            kChainMeter0 + 2, kSubGuardMeter };
+        for (int m = 0; m < 7; ++m)
         {
             if (std::fabs(meter_[m] - meterSent_[m]) > 0.005f)
             {
@@ -1163,7 +1362,15 @@ private:
     int lastDiv_[3] = { 0, 0, 0 };
     float bpm_ = 138.0f;  // fallback until the host reports tempo
     float compGain_ = 1.0f;
-    float meter_[6] = {}, meterSent_[6] = { -1, -1, -1, -1, -1, -1 };
+    // Sub Guard state (v1.9.0).
+    DcBlocker subGuardHp_[2];
+    Biquad subGuardLp_[2];
+    Envelope subGuardEnv_;
+    float subGuardExc_[2] = { 0.0f, 0.0f };
+    float subGuardGain_ = 1.0f, subGuardAmt_ = 0.5f;
+    float subGuardAtk_ = 0.01f, subGuardRel_ = 0.001f;
+    float subGuardSmooth_ = 0.01f;
+    float meter_[7] = {}, meterSent_[7] = { -1, -1, -1, -1, -1, -1, -1 };
     int meterFrames_ = 0;
     float waveDry_[16] = {}, waveTail_[16] = {}, waveCh_[3][16] = {};
     float waveDrySent_[16] = {}, waveTailSent_[16] = {}, waveChSent_[3][16] = {};

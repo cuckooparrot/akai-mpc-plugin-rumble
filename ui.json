@@ -264,19 +264,15 @@
      "widget": "knob"
     },
     {
-     "param": "Duck",
-     "widget": "knob"
-    },
-    {
-     "param": "Duck Shape",
-     "widget": "switch"
-    },
-    {
      "param": "Clip Gain",
      "widget": "knob"
     },
     {
      "param": "Clip Ceiling",
+     "widget": "knob"
+    },
+    {
+     "param": "Sub Guard",
      "widget": "knob"
     }
    ]
@@ -285,7 +281,7 @@
    "name": "ABOUT",
    "controls": [
     {
-     "text": "Rumble 1.8.5",
+     "text": "Rumble 1.9.3",
      "widget": "text"
     },
     {

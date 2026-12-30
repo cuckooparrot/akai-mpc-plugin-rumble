@@ -1,5 +1,38 @@
 #!/usr/bin/env python3
-"""Rumble v1.8.5 skin: full-screen ABOUT.
+"""Rumble v1.9.3 skin: Sub Guard recalibration (ABOUT version only).
+
+v1.9.3: Sub Guard threshold/meter recalibration in DSP;
+skin layout, Q-Links and meter binding (parameter 138) are
+unchanged - only the ABOUT version text moves.
+
+v1.9.2: full Q-Link audit. Screen Mode pages were already
+complete (every visible operable control assigned once, no
+meter/graph/logo assignments, rectangles tight) and are
+unchanged. Program Mode is rebuilt live-first in four banks
+of four: Level/CH1 Amount/CH1 Duck/Rumble Level; CH2
+Amount/CH2 Duck/CH3 Amount/CH3 Duck; Punch/Clip Gain/Clip
+Ceiling/Sub Guard; CH1/CH2/CH3 On + Generate All. The old
+list left Q16 empty, put Style in without Generate All, and
+spent slots on CH1-only sound design (Duck Shape/Tail/Tone/
+Drive) while CH2/CH3 Duck and the chain switches were
+missing. DSP and parameters unchanged.
+
+v1.9.1: BLEND output-page cleanup. CH1 Duck and CH1 Duck Shape leave BLEND only (they
+
+v1.9.1: CH1 Duck and CH1 Duck Shape leave BLEND only (they
+remain on MAIN/CHAIN1; parameters, DSP and Duck Linked
+migration are untouched). BLEND is rebalanced as a centred
+3 x 2 output page: Punch / Rumble / Clip Gain over Clip
+Ceiling / Sub Guard / non-operable SUB GR meter. BLEND Q-Links
+follow the two rows (Q13-15, Q9-10); rectangles enclose the
+knobs only, not the meter, graph, legend or logo.
+
+v1.9.0: BLEND gains a Sub Guard knob plus a non-operable
+SUB GR meter bound to appended display parameter 138, showing
+Sub Guard gain reduction (square-root display scaling since
+v1.9.3 so small reductions are visible). MAIN/logo untouched.
+
+v1.8.5 skin: full-screen ABOUT.
 
 v1.8.5: ABOUT fills the entire plugin visible area
 (1280x628 at 0,0) like Spectrogram v3.24.3 - artwork
@@ -504,8 +537,8 @@ PAGE_CELLS = {
     "CHAIN": [(x, y) for y in (241, 368, 495)
               for x in (23, 343, 663, 983)],
     "RANDOM": [(x, y) for y in (332, 492) for x in (23, 343, 663, 983)],
-    "BLEND": [(x, y) for y in (332, 492) for x in (23, 343)]
-              + [(663, 332), (983, 332)],
+    # BLEND is a centred 3 x 2 output page since v1.9.1.
+    "BLEND": [(x, y) for y in (332, 492) for x in (183, 503, 823)],
     "ABOUT": [],
 }
 PAGE_BG = {"MAIN": "bg_tiedye_main.png", "CHAIN1": "bg_tiedye_chain.png",
@@ -703,6 +736,7 @@ VALUE_MAP["Clip Gain"] = (46, "val_db_gain.png", 241, 168)
 VALUE_MAP["Clip Ceiling"] = (47, "val_db_ceil.png", 181, 168)
 VALUE_MAP["C2 Duck"] = (132, "val_pct.png", 101, 156)
 VALUE_MAP["C3 Duck"] = (134, "val_pct.png", 101, 156)
+VALUE_MAP["Sub Guard"] = (137, "val_pct.png", 101, 156)
 for _name, _p in [("Delay Div", 20), ("C2 Delay Div", 25),
                   ("C3 Delay Div", 30)]:
     VALUE_MAP[_name] = (_p, "val_delay.png", 7, 156)
@@ -783,6 +817,20 @@ def make_images():
             d.line([(0, y), (41, y)], fill=(4, 34, 43), width=3)
         img.save(os.path.join(SKINS, f"vm_{name}.png"))
 
+    # Sub Guard GR meter (v1.9.0): horizontal segmented fill,
+    # amber into red. Display only - no knob/focus affordance.
+    for _name, _fill in (("sub_guard_meter_off.png", None),
+                         ("sub_guard_meter_on.png", (255, 170, 40))):
+        img = Image.new("RGB", (220, 28), (10, 20, 28))
+        d = ImageDraw.Draw(img)
+        if _fill:
+            d.rectangle([0, 0, 219, 27], fill=_fill)
+            d.rectangle([160, 0, 219, 27], fill=(255, 80, 60))
+        for x in range(0, 220, 20):
+            d.line([(x, 0), (x, 27)], fill=(4, 34, 43), width=3)
+        d.rectangle([0, 0, 219, 27], outline=(255, 243, 214), width=2)
+        img.save(os.path.join(SKINS, _name))
+    label_image("SUB GR", 156)
     _strip_panel("strip_main.png", 216, ["dry", "ch1", "ch2", "ch3"],
                  ["dry", "all", "gr"])
     for n in (1, 2, 3):
@@ -977,7 +1025,7 @@ def about_panel():
                          Image.LANCZOS)
     img.alpha_composite(rlogo, (820, 244))
     x = 830
-    pixel_text(d, x, 490, "VERSION 1.8.5", 2, INK)
+    pixel_text(d, x, 490, "VERSION 1.9.3", 2, INK)
     pixel_text(d, x, 530, "BY CUCKOOPARROT", 2, INK)
     pixel_text(d, x, 570, "& MUSEY", 2, INK)
     # site line right-aligned under the credit block
@@ -1071,7 +1119,7 @@ SHORT = {
     "Generate All": "GEN ALL", "Punch Level": "PUNCH LVL",
     "Rumble Level": "RUMBLE LVL", "Clip Ceiling": "CLIP CEIL",
 }
-ABOUT_LINES = [["RUMBLE 1.8.5"], ["BY CUCKOOPARROT", "& MUSEY"],
+ABOUT_LINES = [["RUMBLE 1.9.3"], ["BY CUCKOOPARROT", "& MUSEY"],
                ["CUCKOOPARROT.COM"], ["DRY PUNCH + 3", "DUCKED LOW TAILS."],
                ["FONT: EMUTOS (GPL)."]]
 
@@ -1146,7 +1194,7 @@ def atari_labels(tui):
             x, y, w, h = [float(v) for v in c["bounds"]["bounds"].split()]
             if cd["type"] in NAME_GEOM:
                 dx, dy, lw = NAME_GEOM[cd["type"]]
-                # MAIN/BLEND/CHAIN1 Duck is chain 1's (v1.8.0),
+                # MAIN/CHAIN1 Duck is chain 1's (v1.8.0; BLEND removed v1.9.1),
                 # not a master - say so on the label.
                 text = {"Duck": "CH1 DUCK",
                         "Duck Shape": "CH1 DUCK SHAPE"}.get(
@@ -1272,6 +1320,25 @@ def _clone_control(tab, src_tab, name, x, y):
             sx, sy, _, _ = _bounds_of(src)
             _set_pos(t, cx - sx + x, cy - sy + y)
             comps.append(t)
+
+
+def _ensure_sub_guard(tab):
+    """BLEND Sub Guard knob (v1.9.0): clone the Clip Ceiling knob
+    into the centred bottom-middle cell and remap it to appended
+    parameter 137. Idempotent; a TUI regenerated from ui.json
+    already has the control and is left alone."""
+    comps = tab["componentDefinition"]["componentsData"]
+    if any(c["componentData"]["name"] == "Sub Guard" for c in comps):
+        return
+    src = next(c for c in comps
+               if c["componentData"]["name"] == "Clip Ceiling")
+    t = copy.deepcopy(src)
+    t["componentData"]["name"] = "Sub Guard"
+    for m in t.get("handle remapping", {}).get("map", []):
+        if m.get("key") == "Data":
+            m["value"] = "Parameter 137"
+    _set_pos(t, 503, 492)
+    comps.append(t)
 
 
 def _badge_entries(y, chains=(1, 2, 3)):
@@ -1482,10 +1549,24 @@ def modern_layout(tui):
                      if not c["componentData"]["name"].startswith(
                          ("Duck Shape", "atari label Duck Shape",
                           "atari seg "))]
-    # Only CHAIN1 shares MAIN/BLEND's CH1 Duck controls; CHAIN2/3
+    # CHAIN1 shares MAIN's CH1 Duck controls; CHAIN2/3
     # have their own C2/C3 Duck controls (ui.json / rename above).
     _clone_control(tabs["CHAIN1"], tabs["BLEND"], "Duck", 663, 495)
     _clone_control(tabs["CHAIN1"], tabs["BLEND"], "Duck Shape", 983, 495)
+    # v1.9.1: BLEND is output-only. Remove CH1 Duck/Shape and
+    # every label/value/tap belonging to them from this tab only.
+    # (Done after the CHAIN1 clone above so an old TUI can still
+    # migrate those controls to CHAIN1 first.)
+    blend_comps = tabs["BLEND"]["componentDefinition"]["componentsData"]
+    blend_comps[:] = [
+        c for c in blend_comps
+        if c["componentData"]["name"] not in (
+            "Duck", "Duck Shape", "atari label Duck",
+            "atari value Duck", "atari label Duck Shape",
+            "atari seg PUMP", "atari seg SMOOTH", "atari seg TIGHT")
+        and not c["componentData"]["name"].startswith(
+            "Duck Shape seg ")]
+    _ensure_sub_guard(tabs["BLEND"])
 
     targets = {
         "MAIN": {"Chain 1 On": (23, 328), "Chain 2 On": (343, 328),
@@ -1499,9 +1580,11 @@ def modern_layout(tui):
                          for i, name in enumerate(
                              ["Style", "Generate All", "Random 1", "Lock 1",
                               "Random 2", "Lock 2", "Random 3", "Lock 3"])}
-    targets["BLEND"] = {"Punch Level": (23, 332), "Rumble Level": (343, 332),
-                        "Duck": (663, 332), "Duck Shape": (983, 332),
-                        "Clip Gain": (23, 492), "Clip Ceiling": (343, 492)}
+    targets["BLEND"] = {"Punch Level": (183, 332),
+                        "Rumble Level": (503, 332),
+                        "Clip Gain": (823, 332),
+                        "Clip Ceiling": (183, 492),
+                        "Sub Guard": (503, 492)}
     for n, page in enumerate(("CHAIN1", "CHAIN2", "CHAIN3"), 1):
         pre = "" if n == 1 else f"Chain {n} "
         cpre = "" if n == 1 else f"C{n} "
@@ -1613,12 +1696,23 @@ def modern_layout(tui):
         if page in ("MAIN", "CHAIN1", "CHAIN2", "CHAIN3",
                     "RANDOM", "BLEND"):
             under += _strip_entries(page)
+        if page == "BLEND":
+            # SUB GR meter (v1.9.0): display only, actual gain
+            # reduction from parameter 138. Named "viz ..." so
+            # re-runs strip and re-add it instead of duplicating.
+            under.append(image("viz sub guard label",
+                               "atari_sub_gr_156.png",
+                               884, 500, 156, 32))
+            under.append(meter("viz sub guard meter", 138,
+                               "sub_guard_meter_off.png",
+                               "sub_guard_meter_on.png",
+                               852, 548, 220, 28, "Right"))
         tab["componentDefinition"]["componentsData"] = under + comps
     # Q-Link rectangles: MAIN chain columns + Level (v1.8.3),
     # none over the logo/graph/legend. RANDOM: one rectangle per pair
     # (Style+Generate All, Random n+Lock n). CHAIN: rows.
-    # BLEND: left 2x2 block (Punch/Rumble/Clip Gain/Ceiling),
-    # then Duck+Duck Shape.
+    # BLEND (v1.9.1): centred output rows; rectangles enclose
+    # knobs only and leave the SUB GR meter outside.
     tabs["MAIN"]["qlinkBoundsData"] = ["13 320 298 300",
                                        "333 320 298 300",
                                        "653 320 298 300",
@@ -1631,8 +1725,8 @@ def modern_layout(tui):
                                          "653 322 618 127",
                                          "13 482 618 127",
                                          "653 482 618 127"]
-    tabs["BLEND"]["qlinkBoundsData"] = ["13 322 618 287",
-                                        "653 322 618 127"]
+    tabs["BLEND"]["qlinkBoundsData"] = ["173 322 938 127",
+                                        "173 482 618 127"]
 
 
 def update_qlinks():
@@ -1645,8 +1739,8 @@ def update_qlinks():
     own bank on its first two knobs: Style+Generate All
     (Q13/14), Random 1+Lock 1 (Q9/10), Random 2+Lock 2 (Q5/6),
     Random 3+Lock 3 (Q1/2). BLEND group 1 = Punch/Rumble/Clip
-    Gain/Clip Ceiling (Q13-16), group 2 = Duck+Duck Shape
-    (Q9/10). CHAIN keeps its slot assignments
+    Gain (Q13-15), bottom row Clip Ceiling/Sub Guard (Q9/10;
+    v1.9.1, no CH1 Duck/Shape on BLEND). CHAIN keeps its slot assignments
     (slot_qlink: 13+col-4*row) and banks by row. ABOUT none.
     """
     path = os.path.join(SKINS, "Q-Links.json")
@@ -1666,8 +1760,8 @@ def update_qlinks():
                    5: 15, 6: 16, 7: 134,    # CH3
                    1: 0}                    # Level
     # BLEND groups: explicit Q-Link numbers.
-    blend_groups = {13: 43, 14: 44, 15: 46, 16: 47,  # Punch/Rumble/Clip
-                    9: 5, 10: 45}                    # Duck, Duck Shape
+    blend_groups = {13: 43, 14: 44, 15: 46,  # Punch/Rumble/Clip Gain
+                    9: 47, 10: 137}          # Clip Ceiling/Sub Guard
     # RANDOM pairs: explicit Q-Link numbers, one bank per pair.
     random_pairs = {13: 35, 14: 36,   # Style, Generate All
                     9: 37, 10: 40,    # Random 1, Lock 1
@@ -1687,8 +1781,17 @@ def update_qlinks():
                     links[f"Q-Link {13 + col - 4 * row}"] = param
         tab["Bank Direction"] = "RowTopDown"
         tab["Q-Links"] = links
-    # Program Mode: musical parameters, no meters/display params.
-    program = [0, 1, 5, 45, 11, 16, 2, 3, 4, 43, 44, 46, 47, 35, -1, -1]
+    # Program Mode (v1.9.2 audit): live-first, four banks of
+    # four in Q1..Q16 order, no meters/display params.
+    #   Q1-4   Level, CH1 Amount, CH1 Duck, Rumble Level
+    #   Q5-8   CH2 Amount, CH2 Duck, CH3 Amount, CH3 Duck
+    #   Q9-12  Punch, Clip Gain, Clip Ceiling, Sub Guard
+    #   Q13-16 CH1 On, CH2 On, CH3 On, Generate All
+    # Sound-design controls (Tail/Tone/Drive/Duck Shape/Style)
+    # stay on their pages; Style is set on RANDOM and Generate
+    # All uses the current style.
+    program = [0, 1, 5, 44, 11, 132, 16, 134,
+               43, 46, 47, 137, 9, 10, 15, 36]
     q["Program Mode Q-Links"] = {f"Q-Link {i + 1}": p
                                  for i, p in enumerate(program)}
     json.dump(q, open(path, "w"), indent=4)
@@ -1707,7 +1810,7 @@ def main():
     update_qlinks()
     with open(TUI, "w") as f:
         json.dump(tui, f, indent=1)
-    print("skin updated: v1.8.5 full-screen ABOUT")
+    print("skin updated: v1.9.3 Sub Guard recalibration (ABOUT version)")
 
 
 if __name__ == "__main__":

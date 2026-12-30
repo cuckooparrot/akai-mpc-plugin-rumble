@@ -1,7 +1,7 @@
 {
   "author": "CuckooParrot & Musey",
   "category": "Effect",
-  "description": "Rumble-kick insert effect for MPC standalone: dry punch passes through, up to three internal reverb/filter/drive/delay tail chains ducked by the kick itself (no sidechain wiring), per-chain Duck amount and shape, RANDOM generation, 1-beat visualisation. By CuckooParrot & Musey.",
+  "description": "Rumble-kick insert effect for MPC standalone: dry punch passes through, up to three internal reverb/filter/drive/delay tail chains ducked by the kick itself (no sidechain wiring), per-chain Duck amount and shape, RANDOM generation, 1-beat visualisation, and a transparent Sub Guard safety net on the wet tail. By CuckooParrot & Musey.",
   "file32": "VST/rumble-arm32.so",
   "file64": "VST/rumble-arm64.so",
   "format": "vst2",
@@ -43,5 +43,5 @@
   "shortName": "Rumble",
   "uid": "CMur",
   "url": "https://cuckooparrot.com",
-  "version": "1.8.5"
+  "version": "1.9.3"
 }
